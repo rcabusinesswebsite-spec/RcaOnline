@@ -1,4 +1,37 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
+
+export type EmailMailerProvider = 'resend' | 'smtp' | 'none';
+
+function getSmtpConfig() {
+  const host = (process.env.SMTP_HOST || 'smtp-relay.brevo.com').trim();
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
+  return { host, port, user, pass };
+}
+
+export function getEmailMailerProvider(): EmailMailerProvider {
+  if (process.env.RESEND_API_KEY?.trim()) return 'resend';
+  const { user, pass } = getSmtpConfig();
+  if (user && pass) return 'smtp';
+  return 'none';
+}
+
+export function isEmailMailerConfigured(): boolean {
+  return getEmailMailerProvider() !== 'none';
+}
+
+function createSmtpTransporter(): Transporter | null {
+  const { host, port, user, pass } = getSmtpConfig();
+  if (!user || !pass) return null;
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    requireTLS: port === 587,
+    auth: { user, pass },
+  });
+}
 
 function wrapRcaEmailLayout(heading: string, bodyHtml: string, siteUrl: string): string {
   return `<!DOCTYPE html>
@@ -58,16 +91,22 @@ function buildWelcomeHtml(displayName: string, siteUrl: string): string {
   );
 }
 
-export async function sendStudioEmail(params: {
-  toEmail: string;
-  subject: string;
-  heading: string;
-  messageBody: string;
-  rawHtml?: string;
-}): Promise<{ sent: boolean; status: string }> {
+async function sendWithOptionalTransporter(
+  params: {
+    toEmail: string;
+    subject: string;
+    heading: string;
+    messageBody: string;
+    rawHtml?: string;
+    replyTo?: string;
+  },
+  existingTransporter?: Transporter | null
+): Promise<{ sent: boolean; status: string }> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
-  const from =
-    process.env.EMAIL_FROM || 'Richa Chandrawanshi Arts <richa.chandrawanshi.arts@gmail.com>';
+  const from = (
+    process.env.EMAIL_FROM || 'Richa Chandrawanshi Arts <noreply@rcastudiodesigns.com>'
+  ).trim();
+  const replyTo = params.replyTo?.trim() || undefined;
 
   const escapedBody = params.messageBody
     .replace(/&/g, '&amp;')
@@ -79,12 +118,13 @@ export async function sendStudioEmail(params: {
 
   const html = params.rawHtml || wrapRcaEmailLayout(params.heading, escapedBody, siteUrl);
 
-  if (process.env.RESEND_API_KEY) {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          Authorization: `Bearer ${resendKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -92,6 +132,7 @@ export async function sendStudioEmail(params: {
           to: [params.toEmail],
           subject: params.subject,
           html,
+          ...(replyTo ? { reply_to: replyTo } : {}),
         }),
       });
       if (res.ok) return { sent: true, status: 'sent_via_resend' };
@@ -101,22 +142,15 @@ export async function sendStudioEmail(params: {
     }
   }
 
-  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+  const transporter = existingTransporter ?? createSmtpTransporter();
+  if (transporter) {
     try {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || 'smtp.gmail.com',
-        port: Number(process.env.SMTP_PORT || 465),
-        secure: Number(process.env.SMTP_PORT || 465) === 465,
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
       await transporter.sendMail({
         from,
         to: params.toEmail,
         subject: params.subject,
         html,
+        ...(replyTo ? { replyTo } : {}),
       });
       return { sent: true, status: 'sent_via_smtp' };
     } catch (err) {
@@ -128,11 +162,24 @@ export async function sendStudioEmail(params: {
   return { sent: false, status: 'skipped_mailer_not_configured' };
 }
 
+export async function sendStudioEmail(params: {
+  toEmail: string;
+  subject: string;
+  heading: string;
+  messageBody: string;
+  rawHtml?: string;
+  replyTo?: string;
+}): Promise<{ sent: boolean; status: string }> {
+  return sendWithOptionalTransporter(params);
+}
+
 export async function sendBulkStudioEmails(params: {
   recipients: string[];
   subject: string;
   heading: string;
   messageBody: string;
+  rawHtml?: string;
+  replyTo?: string;
 }): Promise<{ sentCount: number; failedCount: number; status: string }> {
   const unique = Array.from(
     new Set(params.recipients.map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))
@@ -142,16 +189,30 @@ export async function sendBulkStudioEmails(params: {
   let failedCount = 0;
   let lastStatus = 'skipped_mailer_not_configured';
 
-  for (const toEmail of unique) {
-    const res = await sendStudioEmail({
-      toEmail,
-      subject: params.subject,
-      heading: params.heading,
-      messageBody: params.messageBody,
-    });
-    lastStatus = res.status;
-    if (res.sent) sentCount += 1;
-    else failedCount += 1;
+  const useSmtpTransporter = getEmailMailerProvider() === 'smtp';
+  const transporter = useSmtpTransporter ? createSmtpTransporter() : null;
+
+  try {
+    for (const toEmail of unique) {
+      const res = await sendWithOptionalTransporter(
+        {
+          toEmail,
+          subject: params.subject,
+          heading: params.heading,
+          messageBody: params.messageBody,
+          rawHtml: params.rawHtml,
+          replyTo: params.replyTo,
+        },
+        transporter
+      );
+      lastStatus = res.status;
+      if (res.sent) sentCount += 1;
+      else failedCount += 1;
+    }
+  } finally {
+    if (transporter) {
+      transporter.close();
+    }
   }
 
   return { sentCount, failedCount, status: lastStatus };
