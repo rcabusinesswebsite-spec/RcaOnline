@@ -1,0 +1,513 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-canvas: var(--rca-canvas);
+  --color-canvas-warm: var(--rca-canvas-warm);
+  --color-surface-muted: var(--rca-surface-muted);
+  --color-surface-dark: var(--rca-surface-dark);
+  --color-ink: var(--rca-ink);
+  --color-ink-secondary: var(--rca-ink-secondary);
+  --color-ink-muted: var(--rca-ink-muted);
+  --color-border: var(--rca-border);
+  --color-border-strong: var(--rca-border-strong);
+  --color-gold: var(--rca-gold);
+  --color-gold-hover: var(--rca-gold-hover);
+  --color-gold-text: var(--rca-gold-text);
+  --color-gold-tint: var(--rca-gold-tint);
+  --color-ivory: var(--rca-ivory);
+  --color-pond: var(--rca-pond);
+  --color-lotus: var(--rca-lotus);
+  --color-deep-ink: var(--rca-deep-ink);
+
+  --font-display: "EB Garamond", Georgia, serif;
+  --font-ui: "Plus Jakarta Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Malayalam", system-ui, sans-serif;
+  --font-body: "Inter", "Plus Jakarta Sans", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Malayalam", system-ui, sans-serif;
+}
+
+:root,
+html[data-theme="light"] {
+  --rca-ivory: #f8f5ef;
+  --rca-pond: #28584e;
+  --rca-lotus: #aa514c;
+  --rca-deep-ink: #203c36;
+  --rca-canvas: #f8f5ef;
+  --rca-canvas-warm: #f2ede3;
+  --rca-surface-muted: #e9e4d9;
+  --rca-surface-dark: #14221e;
+  --rca-card: #fffdf9;
+  --rca-header-bg: rgba(248, 245, 239, 0.95);
+  --rca-admin-bg: #f6f4ef;
+  --rca-ink: #203c36;
+  --rca-ink-secondary: #344f49;
+  --rca-ink-muted: #4e635e;
+  --rca-border: #dcd7cc;
+  --rca-border-strong: #c2bbb0;
+  --rca-gold: #28584e;
+  --rca-gold-hover: #1e443c;
+  --rca-gold-text: #28584e;
+  --rca-gold-tint: #e8f0ed;
+  --rca-cta-bg: #28584e;
+  --rca-cta-text: #f8f5ef;
+  --rca-cta-border: #28584e;
+  --rca-cta-hover-bg: #203c36;
+  --rca-cta-hover-text: #f8f5ef;
+  --rca-success: #28584e;
+  --rca-danger: #aa514c;
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --rca-ivory: #f8f5ef;
+  --rca-pond: #28584e;
+  --rca-lotus: #aa514c;
+  --rca-deep-ink: #203c36;
+  --rca-canvas: #0f1815;
+  --rca-canvas-warm: #15221e;
+  --rca-surface-muted: #1d2f29;
+  --rca-surface-dark: #0a110f;
+  --rca-card: #172621;
+  --rca-header-bg: rgba(15, 24, 21, 0.94);
+  --rca-admin-bg: #0c0c0b;
+  --rca-ink: #f8f5ef;
+  --rca-ink-secondary: #d5ded9;
+  --rca-ink-muted: #a4b5af;
+  --rca-border: #2b3f39;
+  --rca-border-strong: #405b52;
+  --rca-gold: #8cc4b6;
+  --rca-gold-hover: #a5d4c8;
+  --rca-gold-text: #8cc4b6;
+  --rca-gold-tint: #1b302a;
+  --rca-cta-bg: #f8f5ef;
+  --rca-cta-text: #203c36;
+  --rca-cta-border: #f8f5ef;
+  --rca-cta-hover-bg: #8cc4b6;
+  --rca-cta-hover-text: #101b18;
+  --rca-success: #7fd4b0;
+  --rca-danger: #f09590;
+  color-scheme: dark;
+}
+
+/* Ensure crisp dark-theme adaptation across gallery surfaces */
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .bg-white\/95,
+html[data-theme="dark"] .bg-white\/98,
+html[data-theme="dark"] .bg-white\/90,
+html[data-theme="dark"] .bg-white\/85 {
+  background-color: var(--rca-card) !important;
+}
+
+html[data-theme="dark"] .rca-shimmer {
+  background: linear-gradient(
+    110deg,
+    #191714 18%,
+    #25221c 35%,
+    #2e291f 44%,
+    #25221c 55%,
+    #191714 75%
+  );
+  background-size: 220% 100%;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #11100e !important;
+  color: #f5f2eb !important;
+  border-color: #464137 !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #827c72;
+}
+
+/* Unified Luxury Atelier CTA Buttons */
+.rca-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid var(--rca-cta-border);
+  background-color: var(--rca-cta-bg);
+  color: var(--rca-cta-text);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-weight: 500;
+  transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease, transform 180ms ease;
+}
+
+.rca-btn-primary:hover:not(:disabled) {
+  background-color: var(--rca-cta-hover-bg);
+  border-color: var(--rca-cta-hover-bg);
+  color: var(--rca-cta-hover-text);
+}
+
+.rca-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rca-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid var(--rca-border-strong);
+  background-color: var(--rca-card);
+  color: var(--rca-ink);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  transition: border-color 220ms ease, color 220ms ease, background-color 220ms ease;
+}
+
+.rca-btn-secondary:hover:not(:disabled) {
+  border-color: var(--rca-gold);
+  color: var(--rca-gold-text);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--rca-canvas);
+  color: var(--rca-ink);
+  overflow-x: clip;
+}
+
+body {
+  font-family: "Inter", system-ui, sans-serif;
+  background-color: var(--rca-canvas);
+  color: var(--rca-ink);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 3l14 9-6.2 1.8L9 20z' fill='%23B8963E' stroke='%23111111' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E") 4 3, auto;
+}
+
+a,
+button,
+[role="button"],
+select,
+summary {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='6' fill='%23DFC072' fill-opacity='0.28' stroke='%23B8963E' stroke-width='1.6'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%23111111'/%3E%3C/svg%3E") 12 12, pointer;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: "EB Garamond", Georgia, serif;
+}
+
+.font-ui {
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+/* Theme-aware brand logo swap (zero hydration flicker) */
+.rca-logo-for-light {
+  display: block;
+}
+
+.rca-logo-for-dark {
+  display: none;
+}
+
+html[data-theme="dark"] .rca-logo-for-light {
+  display: none;
+}
+
+html[data-theme="dark"] .rca-logo-for-dark {
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rca-gold);
+  outline-offset: 3px;
+}
+
+::selection {
+  background-color: rgba(223, 192, 114, 0.28);
+  color: var(--rca-ink);
+}
+
+input,
+select,
+textarea {
+  border-radius: 2px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--rca-gold) !important;
+  box-shadow: 0 0 0 2px rgba(184, 150, 62, 0.14);
+  outline: none;
+}
+
+.rca-container {
+  width: 100%;
+  max-width: 1360px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: clamp(1.25rem, 4vw, 3rem);
+  padding-right: clamp(1.25rem, 4vw, 3rem);
+}
+
+/* Luxury Atelier Animations */
+@keyframes rcaFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rcaFloatGlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.06);
+    opacity: 0.7;
+  }
+}
+
+@keyframes rcaKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1%, -1%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rcaShimmerLine {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes rcaShimmerSweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.rca-shimmer {
+  background: linear-gradient(
+    110deg,
+    #efece5 18%,
+    #f9f6ef 35%,
+    #efe5ce 44%,
+    #f9f6ef 55%,
+    #efece5 75%
+  );
+  background-size: 220% 100%;
+  animation: rcaShimmerSweep 1.85s ease-in-out infinite;
+}
+
+.animate-hero-in {
+  animation: rcaFadeUp 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-hero-in-delay-1 {
+  animation: rcaFadeUp 900ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.animate-hero-in-delay-2 {
+  animation: rcaFadeUp 900ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+}
+
+.animate-ambient-glow {
+  animation: rcaFloatGlow 12s ease-in-out infinite;
+}
+
+.animate-ken-burns {
+  animation: rcaKenBurns 22s ease-in-out infinite;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Hide Google Translate chrome & keep layout perfectly stable */
+.rca-gt-mount {
+  position: fixed !important;
+  left: -9999px !important;
+  top: -9999px !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+}
+
+.goog-te-banner-frame,
+.goog-te-banner-frame.skiptranslate,
+iframe.goog-te-banner-frame,
+iframe.skiptranslate,
+.VIpgJd-ZVi9od-ORHb-OEVmcd,
+.VIpgJd-ZVi9od-aZ2wEe-wOHMyf,
+#goog-gt-tt,
+.goog-te-balloon-frame,
+.goog-tooltip {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+body {
+  top: 0px !important;
+  position: static !important;
+}
+
+.goog-text-highlight {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.gallery-card-media {
+  transition: transform 750ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .gallery-card-media {
+  transform: scale(1.045);
+}
+
+.rca-card-surface {
+  border: 1px solid var(--rca-border);
+  background-color: var(--rca-card);
+  transition: border-color 260ms ease, box-shadow 260ms ease, transform 260ms ease;
+}
+
+.rca-card-surface:hover {
+  border-color: var(--rca-gold);
+  box-shadow: 0 18px 40px -18px rgba(17, 17, 17, 0.16);
+}
+
+@keyframes rcaSlowOrbit {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  to {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes rcaLightSweep {
+  0% {
+    transform: translateX(-35%) translateY(-10%) rotate(-12deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(35%) translateY(8%) rotate(-12deg);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(-35%) translateY(-10%) rotate(-12deg);
+    opacity: 0.25;
+  }
+}
+
+.animate-hero-orbit {
+  animation: rcaSlowOrbit 28s linear infinite;
+}
+
+.animate-hero-sweep {
+  animation: rcaLightSweep 8s ease-in-out infinite;
+}
+
+.rca-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 750ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 750ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rca-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-hero-in,
+  .animate-hero-in-delay-1,
+  .animate-hero-in-delay-2,
+  .animate-ambient-glow,
+  .animate-ken-burns {
+    animation: none !important;
+  }
+  @keyframes rcaSlowOrbit {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  to {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes rcaLightSweep {
+  0% {
+    transform: translateX(-35%) translateY(-10%) rotate(-12deg);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(35%) translateY(8%) rotate(-12deg);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(-35%) translateY(-10%) rotate(-12deg);
+    opacity: 0.25;
+  }
+}
+
+.animate-hero-orbit {
+  animation: rcaSlowOrbit 28s linear infinite;
+}
+
+.animate-hero-sweep {
+  animation: rcaLightSweep 8s ease-in-out infinite;
+}
+
+.rca-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
