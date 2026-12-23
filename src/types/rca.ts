@@ -64,6 +64,7 @@ export interface SubtypeRecord {
   groupSlug?: string;
   themeId?: string;
   description?: string;
+  imageUrl?: string;
   order: number;
   status: EntityStatus;
 }
@@ -122,6 +123,8 @@ export interface CustomCategoryRecord {
   description: string;
   highlights: string[];
   gallery: ArtworkMediaItem[];
+  exploreHref?: string;
+  showOnCustomPage?: boolean;
   order: number;
   status: EntityStatus;
 }
@@ -373,6 +376,8 @@ export interface SiteSettingsHome {
   useHardcodedJournalCopy?: boolean;
   useHardcodedHero?: boolean;
   useHardcodedVisualizer?: boolean;
+  useHardcodedCustomArtworks?: boolean;
+  useHardcodedCatalogue?: boolean;
   brandName: string;
   brandTagline: string;
   brandLogoUrl?: string | null;
