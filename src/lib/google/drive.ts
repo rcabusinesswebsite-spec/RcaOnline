@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { GoogleDriveRuntimeConfig } from '@/types/rca';
 import { getSavedGoogleDriveConfig } from '@/lib/firebase/repository';
+import { getGoogleServiceAccountAccessToken } from '@/lib/firebase/restClient';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
@@ -232,14 +233,6 @@ export async function getGoogleDrivePublicStatus(
   };
 }
 
-function base64Url(input: Buffer | string): string {
-  return Buffer.from(input)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '');
-}
-
 async function getAccessTokenFromOAuth(creds: ResolvedDriveCredentials): Promise<{
   accessToken: string;
   expiresInSec: number;
@@ -265,39 +258,11 @@ async function getAccessTokenFromServiceAccount(creds: ResolvedDriveCredentials)
   accessToken: string;
   expiresInSec: number;
 }> {
-  const email = creds.clientEmail || '';
-  const privateKey = (creds.privateKey || '').replace(/\\n/g, '\n');
-  const now = Math.floor(Date.now() / 1000);
-
-  const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claim = base64Url(
-    JSON.stringify({
-      iss: email,
-      scope: DRIVE_SCOPE,
-      aud: 'https://oauth2.googleapis.com/token',
-      exp: now + 3600,
-      iat: now,
-    })
-  );
-
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(`${header}.${claim}`);
-  const signature = base64Url(signer.sign(privateKey));
-  const jwt = `${header}.${claim}.${signature}`;
-
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion: jwt,
-    }),
+  return getGoogleServiceAccountAccessToken({
+    clientEmail: creds.clientEmail || '',
+    privateKey: creds.privateKey || '',
+    scopes: [DRIVE_SCOPE],
   });
-  if (!res.ok) {
-    throw new Error(`Google Drive Service Account token error (${res.status}): ${await res.text()}`);
-  }
-  const json = (await res.json()) as { access_token: string; expires_in?: number };
-  return { accessToken: json.access_token, expiresInSec: json.expires_in ?? 3600 };
 }
 
 export async function getDriveAccessToken(

@@ -1,5 +1,9 @@
-import { getMessaging } from 'firebase-admin/messaging';
-import { getAdminDb, getAllowlistedAdminEmails, getFirebaseAdminApp } from '@/lib/firebase/admin';
+import {
+  getAdminDb,
+  getAllowlistedAdminEmails,
+  getFirebaseAdminCredentials,
+} from '@/lib/firebase/admin';
+import { sendFcmMulticastRest } from '@/lib/firebase/restClient';
 import { getSiteSettings, listAdminUsers } from '@/lib/firebase/repository';
 
 export async function sendAdminFcmPushNotification(params: {
@@ -8,8 +12,8 @@ export async function sendAdminFcmPushNotification(params: {
   link?: string;
 }): Promise<{ sent: number; failed: number; skipped?: string }> {
   try {
-    const app = getFirebaseAdminApp();
-    if (!app) {
+    const creds = getFirebaseAdminCredentials();
+    if (!creds) {
       console.warn('[FCM] Skipped: Firebase Admin SDK not configured.');
       return { sent: 0, failed: 0, skipped: 'firebase_admin_not_configured' };
     }
@@ -67,42 +71,12 @@ export async function sendAdminFcmPushNotification(params: {
       return { sent: 0, failed: 0, skipped: 'no_admin_fcm_tokens' };
     }
 
-    const messaging = getMessaging(app);
     const link = params.link || '/admin';
-    const response = await messaging.sendEachForMulticast({
+    const response = await sendFcmMulticastRest(creds, {
       tokens,
-      notification: {
-        title: params.title,
-        body: params.body,
-      },
-      data: {
-        link,
-        title: params.title,
-        body: params.body,
-      },
-      android: {
-        priority: 'high',
-        notification: {
-          channelId: 'rca_admin_alerts',
-          sound: 'default',
-          defaultVibrateTimings: true,
-        },
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default',
-          },
-        },
-      },
-      webpush: {
-        headers: {
-          Urgency: 'high',
-        },
-        fcmOptions: {
-          link,
-        },
-      },
+      title: params.title,
+      body: params.body,
+      link,
     });
 
     if (response.failureCount > 0) {

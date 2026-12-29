@@ -3612,7 +3612,7 @@ export async function seedAllDataToFirestore(options?: {
       ])
     : [];
 
-  const existingIds = (snap?: FirebaseFirestore.QuerySnapshot) =>
+  const existingIds = (snap?: { docs: { id: string }[] }) =>
     new Set(snap ? snap.docs.map((d) => d.id) : []);
 
   const gIds = existingIds(gSnap);

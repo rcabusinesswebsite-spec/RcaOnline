@@ -2,11 +2,17 @@ import crypto from 'crypto';
 import type { PaymentPurpose } from '@/types/rca';
 import { getSavedRazorpayConfig } from '@/lib/firebase/repository';
 
-const envKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-const envKeySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-const envWebhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+function getEnvRazorpay() {
+  return {
+    keyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
+    keySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
+    webhookSecret: (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim(),
+  };
+}
 
-export const isRazorpayConfigured = Boolean(envKeyId && envKeySecret);
+export const isRazorpayConfigured = Boolean(
+  (process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim()
+);
 
 export interface ResolvedRazorpayCredentials {
   keyId: string;
@@ -42,6 +48,8 @@ export function maskSecret(value?: string | null): string {
 export async function resolveRazorpayCredentials(
   bearerToken?: string
 ): Promise<ResolvedRazorpayCredentials> {
+  const { keyId: envKeyId, keySecret: envKeySecret, webhookSecret: envWebhookSecret } =
+    getEnvRazorpay();
   try {
     const saved = await getSavedRazorpayConfig(bearerToken);
     if (saved && saved.keyId?.trim() && saved.keySecret?.trim()) {
@@ -91,7 +99,7 @@ export async function isRazorpayConfiguredAsync(bearerToken?: string): Promise<b
 }
 
 export function getRazorpayPublicKeyId(): string {
-  return process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || envKeyId || '';
+  return process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || getEnvRazorpay().keyId || '';
 }
 
 export async function getRazorpayPublicKeyIdAsync(bearerToken?: string): Promise<string> {
@@ -177,7 +185,7 @@ export function verifyRazorpayCheckoutSignature(params: {
   razorpaySignature: string;
   keySecret?: string;
 }): boolean {
-  const secret = (params.keySecret ?? envKeySecret).trim();
+  const secret = (params.keySecret ?? getEnvRazorpay().keySecret).trim();
   if (!secret || !params.razorpayOrderId || !params.razorpayPaymentId || !params.razorpaySignature) {
     return false;
   }

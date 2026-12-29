@@ -1,41 +1,42 @@
-import nodemailer, { type Transporter } from 'nodemailer';
-
-export type EmailMailerProvider = 'resend' | 'smtp' | 'none';
+export type EmailMailerProvider = 'brevo' | 'resend' | 'none';
 
 function cleanEnv(value: string | undefined): string {
   return (value || '').trim().replace(/^["']|["']$/g, '').trim();
 }
 
-function getSmtpConfig() {
-  const host = cleanEnv(process.env.SMTP_HOST) || 'smtp-relay.sendinblue.com';
-  const port = Number(cleanEnv(process.env.SMTP_PORT) || 587);
-  const user = cleanEnv(process.env.SMTP_USER);
-  const pass = cleanEnv(process.env.SMTP_PASS);
-  return { host, port, user, pass };
+function parseFromHeader(rawFrom: string): { name?: string; email: string } {
+  const cleaned = cleanEnv(rawFrom);
+  const match = cleaned.match(/^(.*?)<([^>]+)>$/);
+  if (match) {
+    const name = match[1].trim().replace(/^["']|["']$/g, '').trim();
+    const email = match[2].trim();
+    if (email) {
+      return name ? { name, email } : { email };
+    }
+  }
+  return { email: cleaned || 'noreply@rcastudiodesigns.com' };
+}
+
+function getBrevoApiKey(): string {
+  return cleanEnv(process.env.BREVO_API_KEY);
+}
+
+function getResendApiKey(): string {
+  return cleanEnv(process.env.RESEND_API_KEY);
+}
+
+function hasLegacySmtpEnv(): boolean {
+  return Boolean(cleanEnv(process.env.SMTP_USER) && cleanEnv(process.env.SMTP_PASS));
 }
 
 export function getEmailMailerProvider(): EmailMailerProvider {
-  if (cleanEnv(process.env.RESEND_API_KEY)) return 'resend';
-  const { user, pass } = getSmtpConfig();
-  if (user && pass) return 'smtp';
+  if (getBrevoApiKey()) return 'brevo';
+  if (getResendApiKey()) return 'resend';
   return 'none';
 }
 
 export function isEmailMailerConfigured(): boolean {
   return getEmailMailerProvider() !== 'none';
-}
-
-function createSmtpTransporter(pooled = false, hostOverride?: string): Transporter | null {
-  const { host, port, user, pass } = getSmtpConfig();
-  if (!user || !pass) return null;
-  return nodemailer.createTransport({
-    host: hostOverride || host,
-    port,
-    secure: port === 465,
-    requireTLS: port === 587,
-    ...(pooled ? { pool: true, maxConnections: 2 } : {}),
-    auth: { user, pass },
-  });
 }
 
 function wrapRcaEmailLayout(heading: string, bodyHtml: string, siteUrl: string): string {
@@ -96,17 +97,14 @@ function buildWelcomeHtml(displayName: string, siteUrl: string): string {
   );
 }
 
-async function sendWithOptionalTransporter(
-  params: {
-    toEmail: string;
-    subject: string;
-    heading: string;
-    messageBody: string;
-    rawHtml?: string;
-    replyTo?: string;
-  },
-  existingTransporter?: Transporter | null
-): Promise<{ sent: boolean; status: string; error?: string }> {
+async function sendEmailViaHttp(params: {
+  toEmail: string;
+  subject: string;
+  heading: string;
+  messageBody: string;
+  rawHtml?: string;
+  replyTo?: string;
+}): Promise<{ sent: boolean; status: string; error?: string }> {
   const siteUrl = cleanEnv(process.env.NEXT_PUBLIC_SITE_URL) || 'http://localhost:3000';
   const from =
     cleanEnv(process.env.EMAIL_FROM) ||
@@ -123,7 +121,42 @@ async function sendWithOptionalTransporter(
 
   const html = params.rawHtml || wrapRcaEmailLayout(params.heading, escapedBody, siteUrl);
 
-  const resendKey = cleanEnv(process.env.RESEND_API_KEY);
+  const brevoKey = getBrevoApiKey();
+  if (brevoKey) {
+    try {
+      const sender = parseFromHeader(from);
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender,
+          to: [{ email: params.toEmail }],
+          subject: params.subject,
+          htmlContent: html,
+          ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+        }),
+      });
+      if (res.ok) return { sent: true, status: 'sent_via_brevo_api' };
+      const errText = await res.text().catch(() => '');
+      return {
+        sent: false,
+        status: `brevo_error_${res.status}`,
+        error: errText.slice(0, 220) || `Brevo API returned HTTP ${res.status}`,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        status: 'brevo_network_error',
+        error: err instanceof Error ? err.message : 'Brevo network error',
+      };
+    }
+  }
+
+  const resendKey = getResendApiKey();
   if (resendKey) {
     try {
       const res = await fetch('https://api.resend.com/emails', {
@@ -156,56 +189,19 @@ async function sendWithOptionalTransporter(
     }
   }
 
-  const transporter = existingTransporter ?? createSmtpTransporter(false);
-  if (transporter) {
-    try {
-      await transporter.sendMail({
-        from,
-        to: params.toEmail,
-        subject: params.subject,
-        html,
-        ...(replyTo ? { replyTo } : {}),
-      });
-      return { sent: true, status: 'sent_via_smtp' };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
-      const code = (err as { code?: string })?.code;
-      const { host } = getSmtpConfig();
-      // Fallback: Brevo's smtp-relay.brevo.com occasionally fails DNS; smtp-relay.sendinblue.com uses identical credentials.
-      if (
-        host.toLowerCase() === 'smtp-relay.brevo.com' &&
-        (code === 'EDNS' || code === 'ENOTFOUND' || /ENOTFOUND/i.test(msg))
-      ) {
-        const fallback = createSmtpTransporter(false, 'smtp-relay.sendinblue.com');
-        if (fallback) {
-          try {
-            await fallback.sendMail({
-              from,
-              to: params.toEmail,
-              subject: params.subject,
-              html,
-              ...(replyTo ? { replyTo } : {}),
-            });
-            return { sent: true, status: 'sent_via_smtp' };
-          } catch (fallbackErr) {
-            console.error('SMTP fallback email failed:', fallbackErr);
-            const fallbackMsg =
-              fallbackErr instanceof Error ? fallbackErr.message : 'SMTP fallback delivery failed';
-            return { sent: false, status: 'smtp_error', error: fallbackMsg };
-          } finally {
-            fallback.close();
-          }
-        }
-      }
-      console.error('SMTP email failed:', err);
-      return { sent: false, status: 'smtp_error', error: msg };
-    }
+  if (hasLegacySmtpEnv()) {
+    return {
+      sent: false,
+      status: 'skipped_mailer_not_configured',
+      error:
+        'SMTP env vars are set, but Cloudflare Workers does not support raw SMTP sockets. Add BREVO_API_KEY (recommended) or RESEND_API_KEY.',
+    };
   }
 
   return {
     sent: false,
     status: 'skipped_mailer_not_configured',
-    error: 'SMTP_USER/SMTP_PASS or RESEND_API_KEY not configured.',
+    error: 'BREVO_API_KEY or RESEND_API_KEY not configured.',
   };
 }
 
@@ -217,7 +213,7 @@ export async function sendStudioEmail(params: {
   rawHtml?: string;
   replyTo?: string;
 }): Promise<{ sent: boolean; status: string; error?: string }> {
-  return sendWithOptionalTransporter(params);
+  return sendEmailViaHttp(params);
 }
 
 export async function sendBulkStudioEmails(params: {
@@ -237,22 +233,34 @@ export async function sendBulkStudioEmails(params: {
   let lastStatus = 'skipped_mailer_not_configured';
   let lastError: string | undefined;
 
-  const useSmtpTransporter = getEmailMailerProvider() === 'smtp';
-  const transporter = useSmtpTransporter ? createSmtpTransporter(unique.length > 1) : null;
+  if (getEmailMailerProvider() === 'none') {
+    const check = hasLegacySmtpEnv()
+      ? 'SMTP env vars are set, but Cloudflare Workers does not support raw SMTP sockets. Add BREVO_API_KEY (recommended) or RESEND_API_KEY.'
+      : 'BREVO_API_KEY or RESEND_API_KEY not configured.';
+    return {
+      sentCount: 0,
+      failedCount: unique.length,
+      status: 'skipped_mailer_not_configured',
+      error: check,
+    };
+  }
 
-  try {
-    for (const toEmail of unique) {
-      const res = await sendWithOptionalTransporter(
-        {
+  const concurrency = 5;
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const batch = unique.slice(i, i + concurrency);
+    const results = await Promise.all(
+      batch.map((toEmail) =>
+        sendEmailViaHttp({
           toEmail,
           subject: params.subject,
           heading: params.heading,
           messageBody: params.messageBody,
           rawHtml: params.rawHtml,
           replyTo: params.replyTo,
-        },
-        transporter
-      );
+        })
+      )
+    );
+    for (const res of results) {
       lastStatus = res.status;
       if (res.sent) {
         sentCount += 1;
@@ -260,10 +268,6 @@ export async function sendBulkStudioEmails(params: {
         failedCount += 1;
         if (res.error) lastError = res.error;
       }
-    }
-  } finally {
-    if (transporter) {
-      transporter.close();
     }
   }
 

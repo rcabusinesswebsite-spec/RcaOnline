@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-import { getAdminAuth, isFirebaseAdminConfigured, verifyStaffFromRequest } from '@/lib/firebase/admin';
+import { getAdminAuth, isFirebaseAdminConfiguredRuntime, verifyStaffFromRequest } from '@/lib/firebase/admin';
 import { isGoogleDriveConfiguredAsync } from '@/lib/google/drive';
 import { isRazorpayConfiguredAsync } from '@/lib/payments/razorpay';
 import { workshopEventSchema } from '@/lib/validators';
@@ -115,7 +115,7 @@ export async function GET(
         {
           actor,
           integrations: {
-            firebaseAdmin: isFirebaseAdminConfigured,
+            firebaseAdmin: isFirebaseAdminConfiguredRuntime(),
             googleDrive: googleDriveReady,
             razorpay: razorpayReady,
             mailer: Boolean(
@@ -320,7 +320,7 @@ export async function GET(
       {
         actor,
         integrations: {
-          firebaseAdmin: isFirebaseAdminConfigured,
+          firebaseAdmin: isFirebaseAdminConfiguredRuntime(),
           googleDrive: googleDriveReady,
           razorpay: razorpayReady,
           mailer: Boolean(

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   getAdminDb,
   getAllowlistedAdminEmails,
-  isFirebaseAdminConfigured,
+  isFirebaseAdminConfiguredRuntime,
   verifySignedInUserFromRequest,
 } from '@/lib/firebase/admin';
 import { sendAdminFcmPushNotification } from '@/lib/firebase/fcmAdmin';
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       synced: true,
-      persistedToFirestore: isFirebaseAdminConfigured,
+      persistedToFirestore: isFirebaseAdminConfiguredRuntime(),
       isNewUser: isActualNewUser,
       welcomeEmail: emailResult,
       user: finalProfile,

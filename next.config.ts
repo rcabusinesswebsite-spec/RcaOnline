@@ -6,7 +6,6 @@ export default function buildNextConfig(phase: string): NextConfig {
 
   return {
     distDir: process.env.NEXT_DIST_DIR || (isDevServer ? '.next-dev' : '.next'),
-    serverExternalPackages: ['firebase-admin', 'nodemailer'],
     ...(isDevServer
       ? {
           experimental: {
@@ -22,6 +21,7 @@ export default function buildNextConfig(phase: string): NextConfig {
       return config;
     },
   images: {
+    unoptimized: true,
     dangerouslyAllowSVG: true,
     contentDispositionType: 'attachment',
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",

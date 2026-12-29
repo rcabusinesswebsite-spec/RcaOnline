@@ -9,7 +9,10 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "seed": "tsx firebase/seed.ts"
+    "seed": "tsx firebase/seed.ts",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@types/nodemailer": "^8.0.2",
@@ -27,6 +30,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "@tailwindcss/postcss": "^4.0.9",
     "@types/node": "^22.13.8",
     "@types/qrcode": "^1.5.5",
@@ -36,6 +40,7 @@
     "eslint-config-next": "^15.2.4",
     "tailwindcss": "^4.0.9",
     "tsx": "^4.19.3",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "wrangler": "^4.177.0"
   }
 }

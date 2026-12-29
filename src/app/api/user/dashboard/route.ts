@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-import { isFirebaseAdminConfigured, verifySignedInUserFromRequest } from '@/lib/firebase/admin';
+import { isFirebaseAdminConfiguredRuntime, verifySignedInUserFromRequest } from '@/lib/firebase/admin';
 import {
   getArtworksByIds,
   getUserProfile,
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
       workshopRegistrations,
       orders: ordersWithPayments,
       favoriteArtworks,
-      firebaseAdmin: isFirebaseAdminConfigured,
+      firebaseAdmin: isFirebaseAdminConfiguredRuntime(),
     },
     {
       headers: {

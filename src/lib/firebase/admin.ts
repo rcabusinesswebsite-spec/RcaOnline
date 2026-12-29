@@ -1,54 +1,79 @@
-import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
-import { getAuth, type Auth } from 'firebase-admin/auth';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import fs from 'fs';
 import path from 'path';
 import type { StaffRole } from '@/types/rca';
+import {
+  RestAuth,
+  RestFirestore,
+  type ServiceAccountCredentials,
+} from '@/lib/firebase/restClient';
 
-const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, '\n');
-const webApiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '';
+function getServiceAccountCredentials(): ServiceAccountCredentials | null {
+  const projectId = (
+    process.env.FIREBASE_ADMIN_PROJECT_ID ||
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  const clientEmail = (process.env.FIREBASE_ADMIN_CLIENT_EMAIL || '').trim();
+  const privateKey = (process.env.FIREBASE_ADMIN_PRIVATE_KEY || '')
+    .replace(/\\n/g, '\n')
+    .trim();
 
-export const isFirebaseAdminConfigured = Boolean(projectId && clientEmail && privateKey);
-
-let adminApp: App | null = null;
-let adminDbInstance: Firestore | null = null;
-
-export function getFirebaseAdminApp(): App | null {
-  if (!isFirebaseAdminConfigured) return null;
-  if (!adminApp) {
-    adminApp = getApps().length
-      ? getApp()
-      : initializeApp({
-          credential: cert({
-            projectId,
-            clientEmail,
-            privateKey,
-          }),
-          storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-        });
-  }
-  return adminApp;
+  if (!projectId || !clientEmail || !privateKey) return null;
+  return { projectId, clientEmail, privateKey };
 }
 
-export function getAdminDb(): Firestore | null {
-  const app = getFirebaseAdminApp();
-  if (!app) return null;
-  if (!adminDbInstance) {
-    adminDbInstance = getFirestore(app);
-    try {
-      adminDbInstance.settings({ ignoreUndefinedProperties: true });
-    } catch {
-      // Ignore if Firestore instance was already initialized in hot-reload
-    }
-  }
-  return adminDbInstance;
+function getProjectId(): string {
+  return (
+    process.env.FIREBASE_ADMIN_PROJECT_ID ||
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
 }
 
-export function getAdminAuth(): Auth | null {
-  const app = getFirebaseAdminApp();
-  return app ? getAuth(app) : null;
+function getWebApiKey(): string {
+  return (process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '').trim();
+}
+
+export function isFirebaseAdminConfiguredRuntime(): boolean {
+  return Boolean(getServiceAccountCredentials());
+}
+
+export const isFirebaseAdminConfigured = Boolean(getServiceAccountCredentials());
+
+let cachedCredKey = '';
+let cachedDb: RestFirestore | null = null;
+let cachedAuth: RestAuth | null = null;
+
+export function getFirebaseAdminCredentials(): ServiceAccountCredentials | null {
+  return getServiceAccountCredentials();
+}
+
+export function getFirebaseAdminApp(): ServiceAccountCredentials | null {
+  return getServiceAccountCredentials();
+}
+
+export function getAdminDb(): RestFirestore | null {
+  const creds = getServiceAccountCredentials();
+  if (!creds) return null;
+  const key = `${creds.projectId}|${creds.clientEmail}|${creds.privateKey.slice(-24)}`;
+  if (!cachedDb || cachedCredKey !== key) {
+    cachedCredKey = key;
+    cachedDb = new RestFirestore(creds);
+    cachedAuth = new RestAuth(creds);
+  }
+  return cachedDb;
+}
+
+export function getAdminAuth(): RestAuth | null {
+  const creds = getServiceAccountCredentials();
+  if (!creds) return null;
+  const key = `${creds.projectId}|${creds.clientEmail}|${creds.privateKey.slice(-24)}`;
+  if (!cachedAuth || cachedCredKey !== key) {
+    cachedCredKey = key;
+    cachedDb = new RestFirestore(creds);
+    cachedAuth = new RestAuth(creds);
+  }
+  return cachedAuth;
 }
 
 export function getAllowlistedAdminEmails(): string[] {
@@ -93,6 +118,7 @@ export async function verifyIdTokenWithProjectRest(token: string): Promise<{
   picture?: string;
   claims?: Record<string, unknown>;
 } | null> {
+  const webApiKey = getWebApiKey();
   if (!webApiKey || !token) return null;
   try {
     const res = await fetch(
@@ -140,6 +166,7 @@ async function readUserAdminViaFirestoreRest(
   uid: string,
   bearerToken: string
 ): Promise<{ isAdmin: boolean; role: StaffRole } | null> {
+  const projectId = getProjectId();
   if (!projectId || !bearerToken) return null;
   try {
     const res = await fetch(
@@ -200,7 +227,9 @@ export async function resolveUserAccess(
           users?: { uid: string; email?: string; isAdmin?: boolean; role?: StaffRole }[];
         };
         const match = parsed.users?.find(
-          (u) => u.uid === decoded.uid || (decoded.email && u.email?.toLowerCase() === decoded.email.toLowerCase())
+          (u) =>
+            u.uid === decoded.uid ||
+            (decoded.email && u.email?.toLowerCase() === decoded.email.toLowerCase())
         );
         if (match?.isAdmin) {
           return { isAdmin: true, role: 'owner' };
@@ -240,10 +269,14 @@ export async function verifySignedInUserFromRequest(
         token,
       };
     } catch {
+      // Fall back to Identity Toolkit REST lookup in case JWK fetch is transiently blocked
+      const restVerified = await verifyIdTokenWithProjectRest(token);
+      if (restVerified) return { ...restVerified, token };
       return null;
     }
   }
 
+  const webApiKey = getWebApiKey();
   if (token && webApiKey) {
     const verified = await verifyIdTokenWithProjectRest(token);
     if (verified) return { ...verified, token };
@@ -256,7 +289,11 @@ export async function verifySignedInUserFromRequest(
     host.startsWith('127.0.0.1:') ||
     host === 'localhost' ||
     host === '127.0.0.1';
-  if (!isFirebaseAdminConfigured && !webApiKey && (process.env.NODE_ENV !== 'production' || isLocalhost)) {
+  if (
+    !isFirebaseAdminConfiguredRuntime() &&
+    !webApiKey &&
+    (process.env.NODE_ENV !== 'production' || isLocalhost)
+  ) {
     const previewUser =
       request.headers.get('x-rca-preview-user') || request.headers.get('x-rca-preview-staff');
     if (previewUser) {
@@ -295,7 +332,11 @@ export async function verifyStaffFromRequest(request: Request): Promise<Verified
     host.startsWith('127.0.0.1:') ||
     host === 'localhost' ||
     host === '127.0.0.1';
-  if (!isFirebaseAdminConfigured && !webApiKey && (process.env.NODE_ENV !== 'production' || isLocalhost)) {
+  if (
+    !isFirebaseAdminConfiguredRuntime() &&
+    !getWebApiKey() &&
+    (process.env.NODE_ENV !== 'production' || isLocalhost)
+  ) {
     const previewEmail = request.headers.get('x-rca-preview-staff');
     if (previewEmail) {
       return {

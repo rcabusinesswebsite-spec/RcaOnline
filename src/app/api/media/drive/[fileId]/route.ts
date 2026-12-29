@@ -7,8 +7,15 @@ import {
 
 const FILE_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
 
-const MAX_CACHEABLE_FILE_BYTES = 20 * 1024 * 1024; // 20 MB per file
-const MAX_TOTAL_CACHE_BYTES = 50 * 1024 * 1024; // 50 MB total RAM cache
+const isCloudflareWorkers =
+  typeof (globalThis as { WebSocketPair?: unknown }).WebSocketPair !== 'undefined' ||
+  process.env.CF_PAGES === '1' ||
+  Boolean(process.env.CLOUDFLARE_WORKERS);
+
+// Cloudflare Workers isolates have a 128 MB RAM limit — skip in-memory buffering there
+// and rely on direct streaming + Cache-Control edge caching instead.
+const MAX_CACHEABLE_FILE_BYTES = isCloudflareWorkers ? 0 : 20 * 1024 * 1024; // 20 MB per file on Node
+const MAX_TOTAL_CACHE_BYTES = isCloudflareWorkers ? 0 : 50 * 1024 * 1024; // 50 MB total RAM cache on Node
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 interface CachedDriveMedia {

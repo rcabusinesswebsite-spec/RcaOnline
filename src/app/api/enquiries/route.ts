@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { orderRequestSchema } from '@/lib/validators';
 import { createEnquiry, getSiteSettings, updateUserSelfProfile } from '@/lib/firebase/repository';
-import { isFirebaseAdminConfigured, verifySignedInUserFromRequest } from '@/lib/firebase/admin';
+import { isFirebaseAdminConfiguredRuntime, verifySignedInUserFromRequest } from '@/lib/firebase/admin';
 import { sendAdminFcmPushNotification } from '@/lib/firebase/fcmAdmin';
 import { getAdminNotificationRecipients, sendBulkStudioEmails } from '@/lib/email/welcome';
 
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { id: created.id, status: created.status, persistedToFirestore: isFirebaseAdminConfigured },
+      { id: created.id, status: created.status, persistedToFirestore: isFirebaseAdminConfiguredRuntime() },
       { status: 201 }
     );
   } catch {
