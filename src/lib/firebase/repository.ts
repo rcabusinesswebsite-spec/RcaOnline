@@ -494,74 +494,92 @@ export async function getCatalogueNavData(): Promise<{
     }
   }
 
-  const data = await runCachedQuery(
-    ['catalogue-nav-public'],
-    ['catalogue'],
-    NEXT_CACHE_REVALIDATE_SECONDS,
-    async () => {
-      const db = getAdminDb();
-      if (!db) {
-        const store = readLocalStore();
-        const [restGroups, restThemes] = await Promise.all([
-          fetchPublicCollectionFromRest<GroupRecord>('groups'),
-          fetchPublicCollectionFromRest<ThemeRecord>('themes'),
-        ]);
-        const groups = (restGroups && restGroups.length > 0
-          ? restGroups
-          : mergeById(store.groups, restGroups)
-        )
-          .filter((g) => g.status === 'live' || g.status === 'coming_soon')
-          .sort((a, b) => a.order - b.order);
-        const themes = (restThemes && restThemes.length > 0
-          ? restThemes
-          : mergeById(store.themes, restThemes)
-        )
-          .filter((t) => t.status === 'live' || t.status === 'coming_soon')
-          .sort((a, b) => a.order - b.order);
-        return { groups, themes };
-      }
+  try {
+    const data = await runCachedQuery(
+      ['catalogue-nav-public'],
+      ['catalogue'],
+      NEXT_CACHE_REVALIDATE_SECONDS,
+      async () => {
+        const db = getAdminDb();
+        if (!db) {
+          const store = readLocalStore();
+          const [restGroups, restThemes] = await Promise.all([
+            fetchPublicCollectionFromRest<GroupRecord>('groups'),
+            fetchPublicCollectionFromRest<ThemeRecord>('themes'),
+          ]);
+          const groups = (restGroups && restGroups.length > 0
+            ? restGroups
+            : mergeById(store.groups, restGroups)
+          )
+            .filter((g) => g.status === 'live' || g.status === 'coming_soon')
+            .sort((a, b) => a.order - b.order);
+          const themes = (restThemes && restThemes.length > 0
+            ? restThemes
+            : mergeById(store.themes, restThemes)
+          )
+            .filter((t) => t.status === 'live' || t.status === 'coming_soon')
+            .sort((a, b) => a.order - b.order);
+          return { groups, themes };
+        }
 
-      const [gSnap, tSnap] = await Promise.all([
-        db.collection('groups').get(),
-        db.collection('themes').get(),
-      ]);
-      if (gSnap.empty) {
-        await ensureFirestoreSeeded();
-        const [gRetry, tRetry] = await Promise.all([
+        const [gSnap, tSnap] = await Promise.all([
           db.collection('groups').get(),
           db.collection('themes').get(),
         ]);
+        if (gSnap.empty) {
+          await ensureFirestoreSeeded();
+          const [gRetry, tRetry] = await Promise.all([
+            db.collection('groups').get(),
+            db.collection('themes').get(),
+          ]);
+          return {
+            groups: gRetry.docs
+              .map((d) => d.data() as GroupRecord)
+              .filter((g) => g.status === 'live' || g.status === 'coming_soon')
+              .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
+            themes: tRetry.docs
+              .map((d) => d.data() as ThemeRecord)
+              .filter((t) => t.status === 'live' || t.status === 'coming_soon')
+              .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
+          };
+        }
         return {
-          groups: gRetry.docs
+          groups: gSnap.docs
             .map((d) => d.data() as GroupRecord)
             .filter((g) => g.status === 'live' || g.status === 'coming_soon')
             .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
-          themes: tRetry.docs
+          themes: tSnap.docs
             .map((d) => d.data() as ThemeRecord)
             .filter((t) => t.status === 'live' || t.status === 'coming_soon')
             .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
         };
       }
-      return {
-        groups: gSnap.docs
-          .map((d) => d.data() as GroupRecord)
-          .filter((g) => g.status === 'live' || g.status === 'coming_soon')
-          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
-        themes: tSnap.docs
-          .map((d) => d.data() as ThemeRecord)
-          .filter((t) => t.status === 'live' || t.status === 'coming_soon')
-          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
+    );
+
+    if (isCacheEnabled()) {
+      getRepoCache().catalogueNavPublic = {
+        data,
+        expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS,
       };
     }
-  );
-
-  if (isCacheEnabled()) {
-    getRepoCache().catalogueNavPublic = {
-      data,
-      expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS,
-    };
+    return data;
+  } catch (err) {
+    console.warn('[repo] getCatalogueNavData transient error, using fallback:', err);
+    if (isCacheEnabled()) {
+      const cache = getRepoCache();
+      if (cache.cataloguePublic) {
+        return {
+          groups: cache.cataloguePublic.data.groups,
+          themes: cache.cataloguePublic.data.themes,
+        };
+      }
+      if (cache.catalogueNavPublic) {
+        return cache.catalogueNavPublic.data;
+      }
+    }
+    const seed = getSeedCatalogueData(false);
+    return { groups: seed.groups, themes: seed.themes };
   }
-  return data;
 }
 
 export async function getAllCatalogueData(includeNonPublic = false) {
@@ -578,27 +596,37 @@ export async function getAllCatalogueData(includeNonPublic = false) {
       return getSeedCatalogueData(false);
     }
   }
-  const data = includeNonPublic
-    ? await _fetchCatalogueData(true)
-    : await runCachedQuery(
-        ['catalogue-public-all'],
-        ['catalogue'],
-        NEXT_CACHE_REVALIDATE_SECONDS,
-        () => _fetchCatalogueData(false)
-      );
-  if (isCacheEnabled()) {
-    const cache = getRepoCache();
-    const entry = { data, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
-    if (includeNonPublic) cache.catalogueAll = entry;
-    else {
-      cache.cataloguePublic = entry;
-      cache.catalogueNavPublic = {
-        data: { groups: data.groups, themes: data.themes },
-        expiresAt: entry.expiresAt,
-      };
+  try {
+    const data = includeNonPublic
+      ? await _fetchCatalogueData(true)
+      : await runCachedQuery(
+          ['catalogue-public-all'],
+          ['catalogue'],
+          NEXT_CACHE_REVALIDATE_SECONDS,
+          () => _fetchCatalogueData(false)
+        );
+    if (isCacheEnabled()) {
+      const cache = getRepoCache();
+      const entry = { data, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+      if (includeNonPublic) cache.catalogueAll = entry;
+      else {
+        cache.cataloguePublic = entry;
+        cache.catalogueNavPublic = {
+          data: { groups: data.groups, themes: data.themes },
+          expiresAt: entry.expiresAt,
+        };
+      }
     }
+    return data;
+  } catch (err) {
+    if (includeNonPublic) throw err;
+    console.warn('[repo] getAllCatalogueData transient error, using fallback:', err);
+    if (isCacheEnabled()) {
+      const stale = getRepoCache().cataloguePublic;
+      if (stale) return stale.data;
+    }
+    return getSeedCatalogueData(false);
   }
-  return data;
 }
 
 export async function getCatalogueParts(
@@ -1101,15 +1129,24 @@ async function fetchRawSiteSettingsFromStore(): Promise<Partial<SiteSettingsHome
       raw = await fetchPublicSiteSettingsFromRest();
     }
   } else {
-    raw = await runCachedQuery(
-      ['site-settings-raw-v2'],
-      ['site-settings'],
-      SETTINGS_REVALIDATE_SECONDS,
-      async () => {
-        const snap = await db.collection('siteSettings').doc('home').get();
-        return snap.exists ? (snap.data() as Partial<SiteSettingsHome>) : null;
+    try {
+      raw = await runCachedQuery(
+        ['site-settings-raw-v2'],
+        ['site-settings'],
+        SETTINGS_REVALIDATE_SECONDS,
+        async () => {
+          const snap = await db.collection('siteSettings').doc('home').get();
+          return snap.exists ? (snap.data() as Partial<SiteSettingsHome>) : null;
+        }
+      );
+    } catch (err) {
+      console.warn('[repo] fetchRawSiteSettingsFromStore transient error, using fallback:', err);
+      if (isCacheEnabled()) {
+        const stale = getRepoCache().rawSiteSettings;
+        if (stale) return stale.data;
       }
-    );
+      raw = await fetchPublicSiteSettingsFromRest().catch(() => null);
+    }
   }
 
   if (isCacheEnabled()) {
@@ -1206,21 +1243,37 @@ export async function getWorkshopsData(includeDraft = false) {
       return entry.data;
     }
   }
-  const data = includeDraft
-    ? await _fetchWorkshopsData(true)
-    : await runCachedQuery(
-        ['workshops-public'],
-        ['workshops'],
-        NEXT_CACHE_REVALIDATE_SECONDS,
-        () => _fetchWorkshopsData(false)
-      );
-  if (isCacheEnabled()) {
-    const cache = getRepoCache();
-    const entry = { data, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
-    if (includeDraft) cache.workshopsAll = entry;
-    else cache.workshopsPublic = entry;
+  try {
+    const data = includeDraft
+      ? await _fetchWorkshopsData(true)
+      : await runCachedQuery(
+          ['workshops-public'],
+          ['workshops'],
+          NEXT_CACHE_REVALIDATE_SECONDS,
+          () => _fetchWorkshopsData(false)
+        );
+    if (isCacheEnabled()) {
+      const cache = getRepoCache();
+      const entry = { data, expiresAt: Date.now() + PUBLIC_CACHE_TTL_MS };
+      if (includeDraft) cache.workshopsAll = entry;
+      else cache.workshopsPublic = entry;
+    }
+    return data;
+  } catch (err) {
+    if (includeDraft) throw err;
+    console.warn('[repo] getWorkshopsData transient error, using fallback:', err);
+    if (isCacheEnabled()) {
+      const stale = getRepoCache().workshopsPublic;
+      if (stale) return stale.data;
+    }
+    return {
+      config: structuredClone(SEED_WORKSHOP_CONFIG),
+      cities: structuredClone(SEED_CITIES).filter((c) => c.active),
+      events: applyWorkshopAutoArchive(structuredClone(SEED_WORKSHOP_EVENTS)).filter(
+        (e) => e.status === 'live' || e.status === 'archived'
+      ),
+    };
   }
-  return data;
 }
 
 export async function getWorkshopsParts(
@@ -1401,21 +1454,33 @@ export async function getJournalPosts(includeNonLive = false): Promise<JournalPo
       return entry.data;
     }
   }
-  const posts = includeNonLive
-    ? await _fetchJournalPosts(true)
-    : await runCachedQuery(
-        ['journal-public-v2'],
-        ['journal'],
-        JOURNAL_REVALIDATE_SECONDS,
-        () => _fetchJournalPosts(false)
-      );
-  if (isCacheEnabled()) {
-    const cache = getRepoCache();
-    const entry = { data: posts, expiresAt: Date.now() + JOURNAL_CACHE_TTL_MS };
-    if (includeNonLive) cache.journalAll = entry;
-    else cache.journalPublic = entry;
+  try {
+    const posts = includeNonLive
+      ? await _fetchJournalPosts(true)
+      : await runCachedQuery(
+          ['journal-public-v2'],
+          ['journal'],
+          JOURNAL_REVALIDATE_SECONDS,
+          () => _fetchJournalPosts(false)
+        );
+    if (isCacheEnabled()) {
+      const cache = getRepoCache();
+      const entry = { data: posts, expiresAt: Date.now() + JOURNAL_CACHE_TTL_MS };
+      if (includeNonLive) cache.journalAll = entry;
+      else cache.journalPublic = entry;
+    }
+    return posts;
+  } catch (err) {
+    if (includeNonLive) throw err;
+    console.warn('[repo] getJournalPosts transient error, using fallback:', err);
+    if (isCacheEnabled()) {
+      const stale = getRepoCache().journalPublic;
+      if (stale) return stale.data;
+    }
+    return structuredClone(SEED_JOURNAL)
+      .filter((p) => p.status === 'live')
+      .sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
   }
-  return posts;
 }
 
 async function _fetchJournalPosts(includeNonLive = false): Promise<JournalPostRecord[]> {

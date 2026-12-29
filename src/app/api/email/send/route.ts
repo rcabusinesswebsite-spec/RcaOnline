@@ -6,6 +6,7 @@ import {
 } from '@/lib/email/apiAuth';
 import {
   getEmailMailerProvider,
+  getEmailMailerSetupHint,
   isEmailMailerConfigured,
   sendBulkStudioEmails,
 } from '@/lib/email/welcome';
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
           sent: false,
           ...result,
           provider,
-          error: 'Email mailer is not configured on the server.',
+          error: result.error || getEmailMailerSetupHint(),
         },
         request,
         { status: 503 }

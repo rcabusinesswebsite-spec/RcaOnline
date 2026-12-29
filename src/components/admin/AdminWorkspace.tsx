@@ -4377,8 +4377,8 @@ export function AdminWorkspace({
                         }`}
                       >
                         {data.integrations?.mailer
-                          ? 'SMTP Mailer Ready'
-                          : 'Use Mail App or set SMTP in .env.local'}
+                          ? 'Email API Mailer Ready'
+                          : 'Set BREVO_API_KEY in Cloudflare / .env.local'}
                       </span>
                     </div>
 
@@ -4555,7 +4555,7 @@ export function AdminWorkspace({
                                 setError(
                                   res.error ||
                                     (res.status === 'skipped_mailer_not_configured'
-                                      ? 'SMTP_USER / SMTP_PASS are not configured. You can use the "Open in Mail App" button next to Send.'
+                                      ? 'BREVO_API_KEY (or RESEND_API_KEY) is not configured. You can use the "Open in Mail App" button next to Send.'
                                       : `Email send failed (${res.status || 'unknown_error'}).`)
                                 );
                               } else if ((res.failedCount || 0) > 0) {
@@ -7160,7 +7160,7 @@ export function AdminWorkspace({
               <div className="border-l-4 border-amber-500 bg-amber-500/10 p-3 text-[var(--rca-ink-secondary)]">
                 <strong>Email Status:</strong>{' '}
                 {createdPaymentSummary.emailStatus === 'skipped_mailer_not_configured'
-                  ? 'Server SMTP / Resend is not configured in .env.local yet — click "Send via Email App" below to send immediately.'
+                  ? 'BREVO_API_KEY (or RESEND_API_KEY) is not configured yet — click "Send via Email App" below to send immediately.'
                   : `Could not auto-send via server (${createdPaymentSummary.emailStatus}). Use "Send via Email App" below.`}
               </div>
             )}

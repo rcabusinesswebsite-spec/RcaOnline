@@ -13,14 +13,29 @@ import { WhatsAppConcierge } from '@/components/layout/WhatsAppConcierge';
 import { ScrollProgressBar } from '@/components/ui/ScrollProgressBar';
 import { LuxuryCursor } from '@/components/ui/LuxuryCursor';
 import { getCatalogueNavData, getSiteSettings, getWorkshopsData } from '@/lib/firebase/repository';
+import { SEED_GROUPS, SEED_SITE_SETTINGS, SEED_THEMES } from '@/data/seed';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { getWorkshopStartDate, isWorkshopUpcomingOrOngoing } from '@/lib/workshopDates';
 
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
-    ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//, '')}`
-    : 'http://localhost:3000');
+function resolveSafeSiteUrl(): string {
+  const raw = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+      ? `https://${(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//, '')}`
+      : 'http://localhost:3000')
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    return new URL(withProtocol).origin;
+  } catch {
+    return 'https://rcastudiodesigns.com';
+  }
+}
+
+const siteUrl = resolveSafeSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -47,9 +62,12 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const [{ groups, themes }, settings, workshopsData] = await Promise.all([
-    getCatalogueNavData(),
-    getSiteSettings(),
-    getWorkshopsData(false),
+    getCatalogueNavData().catch(() => ({
+      groups: SEED_GROUPS.filter((g) => g.status === 'live' || g.status === 'coming_soon'),
+      themes: SEED_THEMES.filter((t) => t.status === 'live' || t.status === 'coming_soon'),
+    })),
+    getSiteSettings().catch(() => SEED_SITE_SETTINGS),
+    getWorkshopsData(false).catch(() => ({ config: null, cities: [], events: [] })),
   ]);
 
   const todayIso = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);

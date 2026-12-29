@@ -7,6 +7,8 @@ import { isGoogleDriveConfiguredAsync } from '@/lib/google/drive';
 import { isRazorpayConfiguredAsync } from '@/lib/payments/razorpay';
 import { workshopEventSchema } from '@/lib/validators';
 import {
+  getEmailMailerSetupHint,
+  isEmailMailerConfigured,
   sendBulkStudioEmails,
   sendCustomerPaymentVerifiedEmail,
   sendOrderPaymentLinkEmail,
@@ -118,9 +120,7 @@ export async function GET(
             firebaseAdmin: isFirebaseAdminConfiguredRuntime(),
             googleDrive: googleDriveReady,
             razorpay: razorpayReady,
-            mailer: Boolean(
-              process.env.RESEND_API_KEY || (process.env.SMTP_USER && process.env.SMTP_PASS)
-            ),
+            mailer: isEmailMailerConfigured(),
           },
           useDefaultSettingsRule: getUseDefaultSettingsRule(),
           counts: summary.counts,
@@ -323,9 +323,7 @@ export async function GET(
           firebaseAdmin: isFirebaseAdminConfiguredRuntime(),
           googleDrive: googleDriveReady,
           razorpay: razorpayReady,
-          mailer: Boolean(
-            process.env.RESEND_API_KEY || (process.env.SMTP_USER && process.env.SMTP_PASS)
-          ),
+          mailer: isEmailMailerConfigured(),
         },
         useDefaultSettingsRule: getUseDefaultSettingsRule(),
         catalogue,
@@ -689,7 +687,7 @@ export async function POST(
           {
             ok: false,
             ...result,
-            error: 'Mailer is not configured (set SMTP_USER/SMTP_PASS or RESEND_API_KEY).',
+            error: result.error || getEmailMailerSetupHint(),
           },
           { status: 503 }
         );

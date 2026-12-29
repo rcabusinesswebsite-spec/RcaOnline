@@ -21,6 +21,11 @@ function getBrevoApiKey(): string {
   return cleanEnv(process.env.BREVO_API_KEY);
 }
 
+function isBrevoSmtpKeyInApiEnv(): boolean {
+  const key = getBrevoApiKey();
+  return key.startsWith('xsmtpsib-');
+}
+
 function getResendApiKey(): string {
   return cleanEnv(process.env.RESEND_API_KEY);
 }
@@ -29,8 +34,19 @@ function hasLegacySmtpEnv(): boolean {
   return Boolean(cleanEnv(process.env.SMTP_USER) && cleanEnv(process.env.SMTP_PASS));
 }
 
+export function getEmailMailerSetupHint(): string {
+  if (isBrevoSmtpKeyInApiEnv()) {
+    return 'BREVO_API_KEY contains a Brevo SMTP key (xsmtpsib-...). Replace it with a Brevo HTTP API key (xkeysib-...) from Brevo → SMTP & API → API Keys.';
+  }
+  if (hasLegacySmtpEnv()) {
+    return 'Brevo SMTP vars (SMTP_USER/SMTP_PASS) are set, but Cloudflare Workers does not support raw SMTP sockets. Add BREVO_API_KEY (xkeysib-... from Brevo → SMTP & API → API Keys) or RESEND_API_KEY in Cloudflare env and .env.local.';
+  }
+  return 'BREVO_API_KEY (recommended) or RESEND_API_KEY is not configured.';
+}
+
 export function getEmailMailerProvider(): EmailMailerProvider {
-  if (getBrevoApiKey()) return 'brevo';
+  const brevoKey = getBrevoApiKey();
+  if (brevoKey && !brevoKey.startsWith('xsmtpsib-')) return 'brevo';
   if (getResendApiKey()) return 'resend';
   return 'none';
 }
@@ -122,7 +138,7 @@ async function sendEmailViaHttp(params: {
   const html = params.rawHtml || wrapRcaEmailLayout(params.heading, escapedBody, siteUrl);
 
   const brevoKey = getBrevoApiKey();
-  if (brevoKey) {
+  if (brevoKey && !brevoKey.startsWith('xsmtpsib-')) {
     try {
       const sender = parseFromHeader(from);
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -139,6 +155,7 @@ async function sendEmailViaHttp(params: {
           htmlContent: html,
           ...(replyTo ? { replyTo: { email: replyTo } } : {}),
         }),
+        signal: AbortSignal.timeout(10000),
       });
       if (res.ok) return { sent: true, status: 'sent_via_brevo_api' };
       const errText = await res.text().catch(() => '');
@@ -172,6 +189,7 @@ async function sendEmailViaHttp(params: {
           html,
           ...(replyTo ? { reply_to: replyTo } : {}),
         }),
+        signal: AbortSignal.timeout(10000),
       });
       if (res.ok) return { sent: true, status: 'sent_via_resend' };
       const errText = await res.text().catch(() => '');
@@ -189,19 +207,10 @@ async function sendEmailViaHttp(params: {
     }
   }
 
-  if (hasLegacySmtpEnv()) {
-    return {
-      sent: false,
-      status: 'skipped_mailer_not_configured',
-      error:
-        'SMTP env vars are set, but Cloudflare Workers does not support raw SMTP sockets. Add BREVO_API_KEY (recommended) or RESEND_API_KEY.',
-    };
-  }
-
   return {
     sent: false,
     status: 'skipped_mailer_not_configured',
-    error: 'BREVO_API_KEY or RESEND_API_KEY not configured.',
+    error: getEmailMailerSetupHint(),
   };
 }
 
@@ -234,14 +243,11 @@ export async function sendBulkStudioEmails(params: {
   let lastError: string | undefined;
 
   if (getEmailMailerProvider() === 'none') {
-    const check = hasLegacySmtpEnv()
-      ? 'SMTP env vars are set, but Cloudflare Workers does not support raw SMTP sockets. Add BREVO_API_KEY (recommended) or RESEND_API_KEY.'
-      : 'BREVO_API_KEY or RESEND_API_KEY not configured.';
     return {
       sentCount: 0,
       failedCount: unique.length,
       status: 'skipped_mailer_not_configured',
-      error: check,
+      error: getEmailMailerSetupHint(),
     };
   }
 

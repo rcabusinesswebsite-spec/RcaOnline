@@ -23,6 +23,50 @@ const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 const cryptoKeyCache = new Map<string, CryptoKey>();
 let jwkCache: { keys: (JsonWebKey & { kid?: string })[]; expiresAt: number } | null = null;
 
+function isTransientHttpStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 10000
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+  });
+}
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit = {},
+  options?: { timeoutMs?: number; retries?: number }
+): Promise<Response> {
+  const timeoutMs = options?.timeoutMs ?? 8000;
+  const maxRetries = options?.retries ?? 2;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const res = await fetchWithTimeout(url, init, timeoutMs);
+      if (isTransientHttpStatus(res.status) && attempt < maxRetries) {
+        await res.text().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 150 * Math.pow(2, attempt)));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, 150 * Math.pow(2, attempt)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x8000;
@@ -125,7 +169,7 @@ export async function getGoogleServiceAccountAccessToken(params: {
   );
   const jwt = `${unsigned}.${bytesToBase64Url(new Uint8Array(sigBuf))}`;
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const res = await fetchWithRetry('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -149,7 +193,7 @@ async function fetchGoogleJwks(forceRefresh = false): Promise<(JsonWebKey & { ki
   if (!forceRefresh && jwkCache && Date.now() < jwkCache.expiresAt) {
     return jwkCache.keys;
   }
-  const res = await fetch(GOOGLE_JWK_URL);
+  const res = await fetchWithRetry(GOOGLE_JWK_URL);
   if (!res.ok) {
     throw new Error(`Failed to fetch Firebase JWK keys (${res.status})`);
   }
@@ -253,7 +297,7 @@ export class RestAuth {
 
   async getUserByEmail(email: string): Promise<{ uid: string; email?: string; displayName?: string }> {
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await fetchWithRetry(
       `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(this.creds.projectId)}/accounts:lookup`,
       {
         method: 'POST',
@@ -291,7 +335,7 @@ export class RestAuth {
         }
       }
     }
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(this.creds.projectId)}/accounts:update`,
       {
         method: 'POST',
@@ -876,7 +920,7 @@ export class RestFirestore {
   async getAll(...refs: RestDocumentReference[]): Promise<RestDocumentSnapshot[]> {
     if (refs.length === 0) return [];
     const headers = await this._authHeaders();
-    const res = await fetch(`${this.baseUrl}:batchGet`, {
+    const res = await fetchWithRetry(`${this.baseUrl}:batchGet`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -945,7 +989,7 @@ export class RestFirestore {
   ): Promise<RestDocumentSnapshot> {
     const headers = await this._authHeaders();
     const qs = transaction ? `?transaction=${encodeURIComponent(transaction)}` : '';
-    const res = await fetch(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}${qs}`, {
+    const res = await fetchWithRetry(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}${qs}`, {
       method: 'GET',
       headers,
       cache: 'no-store',
@@ -977,7 +1021,7 @@ export class RestFirestore {
       }
     }
     const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetch(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}${qs}`, {
+    const res = await fetchWithTimeout(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}${qs}`, {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ fields: toFirestoreFields(data) }),
@@ -997,7 +1041,7 @@ export class RestFirestore {
     for (const fp of fieldPaths) {
       params.append('updateMask.fieldPaths', fp);
     }
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${this.baseUrl}/${encodeDocPathSegments(ref.path)}?${params.toString()}`,
       {
         method: 'PATCH',
@@ -1012,7 +1056,7 @@ export class RestFirestore {
 
   async _deleteDocument(ref: RestDocumentReference): Promise<void> {
     const headers = await this._authHeaders();
-    const res = await fetch(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}`, {
+    const res = await fetchWithTimeout(`${this.baseUrl}/${encodeDocPathSegments(ref.path)}`, {
       method: 'DELETE',
       headers,
     });
@@ -1033,7 +1077,7 @@ export class RestFirestore {
       ? `${this.baseUrl}/${encodeDocPathSegments(parentSubpath)}:runQuery`
       : `${this.baseUrl}:runQuery`;
 
-    const res = await fetch(parentUrl, {
+    const res = await fetchWithRetry(parentUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -1068,7 +1112,7 @@ export class RestFirestore {
       ? `${this.baseUrl}/${encodeDocPathSegments(parentSubpath)}:runAggregationQuery`
       : `${this.baseUrl}:runAggregationQuery`;
 
-    const res = await fetch(parentUrl, {
+    const res = await fetchWithRetry(parentUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -1095,7 +1139,7 @@ export class RestFirestore {
     const chunkSize = 450;
     for (let i = 0; i < writes.length; i += chunkSize) {
       const chunk = writes.slice(i, i + chunkSize);
-      const res = await fetch(`${this.baseUrl}:commit`, {
+      const res = await fetchWithTimeout(`${this.baseUrl}:commit`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -1111,7 +1155,7 @@ export class RestFirestore {
 
   private async _beginTransaction(): Promise<string> {
     const headers = await this._authHeaders();
-    const res = await fetch(`${this.baseUrl}:beginTransaction`, {
+    const res = await fetchWithTimeout(`${this.baseUrl}:beginTransaction`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ options: { readWrite: {} } }),
@@ -1128,11 +1172,11 @@ export class RestFirestore {
 
   private async _rollback(transaction: string): Promise<void> {
     const headers = await this._authHeaders();
-    await fetch(`${this.baseUrl}:rollback`, {
+    await fetchWithTimeout(`${this.baseUrl}:rollback`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ transaction }),
-    });
+    }, 5000);
   }
 }
 
@@ -1165,7 +1209,7 @@ export async function sendFcmMulticastRest(
   const results = await Promise.all(
     params.tokens.map(async (token) => {
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetchWithTimeout(endpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
